@@ -154,8 +154,8 @@ def save_game():
     title_entry.focus_set()
 
     messagebox.showinfo(
-        "Saved",
-        f"{title} was added to your collection."
+        "Game Added",
+        f"{title} was added successfully."
     )
 
 
@@ -383,7 +383,7 @@ def delete_selected_game():
 
     messagebox.showinfo(
         "Game Deleted",
-        f"'{game_title}' was deleted successfully."
+        f"{game_title} was deleted successfully."
     )
 # -----------------------------
 # MAIN SCREEN - ADD GAME
