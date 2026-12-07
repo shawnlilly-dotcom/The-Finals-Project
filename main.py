@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import messagebox, ttk
-from database import add_game, create_database, get_games, search_games, update_game, delete_game, register_user, authenticate_user
+from database import add_game, create_database, get_games, search_games, update_game, delete_game, register_user, authenticate_user, get_dashboard_metrics
 
 create_database()
 current_user = None
@@ -39,17 +39,20 @@ panel.pack(padx=25, pady=20, fill="both", expand=True)
 # Separate screens
 main_frame = tk.Frame(panel, bg=PANEL)
 collection_frame = tk.Frame(panel, bg=PANEL)
+dashboard_frame = tk.Frame(panel, bg=PANEL)
 
 
 def show_main():
     """Return to the Add Game screen."""
     collection_frame.pack_forget()
+    dashboard_frame.pack_forget()
     main_frame.pack(fill="both", expand=True)
 
 
 def show_collection():
     """Open the collection screen and refresh saved games."""
     main_frame.pack_forget()
+    dashboard_frame.pack_forget()
     collection_frame.pack(fill="both", expand=True)
     refresh_games()
 
@@ -69,7 +72,13 @@ def populate_table(games):
 
 def refresh_games():
     """Load all saved games from SQLite."""
-    populate_table(get_games(current_user[0]))
+    try:
+        populate_table(get_games(current_user[0]))
+    except Exception:
+        messagebox.showerror(
+            "Database Error",
+            "Could not load your game collection. Please try again."
+        )
 
 
 def perform_search():
@@ -82,10 +91,10 @@ def perform_search():
 
     try:
         results = search_games(current_user[0], search_text)
-    except Exception as error:
+    except Exception:
         messagebox.showerror(
             "Database Error",
-            f"Could not search games: {error}"
+            "Could not search games. Please try again."
         )
         return
 
@@ -97,13 +106,13 @@ def perform_search():
             f"No games found matching '{search_text}'."
         )
 
-
 def save_game():
     """Validate and save a new game."""
     title = title_entry.get().strip()
     genre = genre_entry.get().strip()
     platform = platform_entry.get().strip()
     status = status_combo.get()
+    rating = rating_entry.get().strip()
 
     if not title:
         messagebox.showwarning(
@@ -114,18 +123,33 @@ def save_game():
         return
 
     try:
-        add_game(current_user[0], title, genre, platform, status)
-        refresh_games()
-    except Exception as error:
+        add_game(
+            current_user[0],
+            title,
+            genre,
+            platform,
+            status,
+            rating
+        )
+    except ValueError as error:
         messagebox.showerror(
-            "Database Error",
-            f"Could not save game: {error}"
+            "Invalid Input",
+            str(error)
         )
         return
+    except Exception:
+        messagebox.showerror(
+            "Database Error",
+            "Could not save the game. Please try again."
+        )
+        return
+
+    refresh_games()
 
     title_entry.delete(0, tk.END)
     genre_entry.delete(0, tk.END)
     platform_entry.delete(0, tk.END)
+    rating_entry.delete(0, tk.END)
     status_combo.set("Not Started")
     title_entry.focus_set()
 
@@ -160,10 +184,11 @@ def open_edit_game():
     game_genre = selected_game[2]
     game_platform = selected_game[3]
     game_status = selected_game[4]
+    game_rating = selected_game[5]
 
     edit_window = tk.Toplevel(root)
     edit_window.title("GameVault - Edit Game")
-    edit_window.geometry("450x440")
+    edit_window.geometry("450x510")
     edit_window.resizable(False, False)
     edit_window.configure(bg=BG)
     edit_window.transient(root)
@@ -213,13 +238,20 @@ def open_edit_game():
     edit_status.pack(fill="x", padx=20)
     edit_status.set(game_status)
 
-  
+    add_edit_label("Rating (1-10, optional)")
+    edit_rating = ttk.Entry(edit_form)
+    edit_rating.pack(fill="x", padx=20)
+
+    if game_rating not in (None, "", "None"):
+        edit_rating.insert(0, game_rating)
+
     def save_edit():
         """Save changes to the selected game in SQLite."""
         new_title = edit_title.get().strip()
         new_genre = edit_genre.get().strip()
         new_platform = edit_platform.get().strip()
         new_status = edit_status.get()
+        new_rating = edit_rating.get().strip()
 
         if not new_title:
             messagebox.showwarning(
@@ -230,6 +262,14 @@ def open_edit_game():
             edit_title.focus_set()
             return
 
+        if not current_user:
+            messagebox.showwarning(
+                "Sign In Required",
+                "Please sign in before editing a game.",
+                parent=edit_window
+            )
+            return
+
         try:
             rows_updated = update_game(
                 current_user[0],
@@ -237,34 +277,42 @@ def open_edit_game():
                 new_title,
                 new_genre,
                 new_platform,
-                new_status
+                new_status,
+                new_rating
             )
 
             if rows_updated == 0:
                 messagebox.showwarning(
                     "Game Not Found",
-                    "This game no longer exists in the database.",
+                    "This game is no longer available.",
                     parent=edit_window
                 )
                 return
 
-            refresh_games()
+        except ValueError as error:
+            messagebox.showerror(
+                "Invalid Input",
+                str(error),
+                parent=edit_window
+            )
+            edit_rating.focus_set()
+            return
 
-        except Exception as error:
+        except Exception:
             messagebox.showerror(
                 "Database Error",
-                f"Could not update game: {error}",
+                "Could not update the game. Please try again.",
                 parent=edit_window
             )
             return
 
+        refresh_games()
         edit_window.destroy()
 
         messagebox.showinfo(
             "Game Updated",
             f"{new_title} was updated successfully."
         )
-
 
     button_frame = tk.Frame(edit_form, bg=PANEL)
     button_frame.pack(pady=20)
@@ -324,20 +372,19 @@ def delete_selected_game():
             refresh_games()
             return
 
-        refresh_games()
-
-        messagebox.showinfo(
-            "Game Deleted",
-            f"'{game_title}' was deleted successfully."
-        )
-
-    except Exception as error:
+    except Exception:
         messagebox.showerror(
             "Database Error",
-            f"Could not delete game: {error}"
+            "Unable to delete the game. Please try again."
         )
+        return
 
+    refresh_games()
 
+    messagebox.showinfo(
+        "Game Deleted",
+        f"'{game_title}' was deleted successfully."
+    )
 # -----------------------------
 # MAIN SCREEN - ADD GAME
 # -----------------------------
@@ -395,6 +442,10 @@ status_combo = ttk.Combobox(
 )
 status_combo.set("Not Started")
 status_combo.grid(row=3, column=1, sticky="ew", padx=8)
+form_label("Rating (1-10, optional)", 4, 0)
+
+rating_entry = ttk.Entry(form)
+rating_entry.grid(row=5, column=0, sticky="ew", padx=8)
 
 ttk.Button(
     main_frame,
@@ -407,6 +458,69 @@ ttk.Button(
     text="View Game Collection",
     command=show_collection
 ).pack(pady=10)
+
+
+# GV-06.3 - DASHBOARD DISPLAY
+
+def refresh_dashboard():
+    if current_user is None:
+        return False
+
+    try:
+        metrics = get_dashboard_metrics(current_user[0])
+    except Exception:
+        messagebox.showerror(
+            "Dashboard Error",
+            "Could not load the dashboard. Please try again."
+        )
+        return False
+
+    for key, variable in dashboard_values.items():
+        value = metrics[key]
+        variable.set(
+            f"{value:.1f}%" if key == "completion_percentage"
+            else str(value)
+        )
+
+    dashboard_progress["value"] = metrics["completion_percentage"]
+    return True
+
+
+def show_dashboard():
+    if not refresh_dashboard():
+        return
+    main_frame.pack_forget()
+    collection_frame.pack_forget()
+    dashboard_frame.pack(fill="both", expand=True)
+
+
+ttk.Button(main_frame, text="View Dashboard", command=show_dashboard).pack(pady=10)
+
+tk.Label(dashboard_frame, text="Collection Dashboard", font=("Arial", 20, "bold"),
+         bg=PANEL, fg=TEXT).pack(pady=(20, 15))
+
+metrics_frame = tk.Frame(dashboard_frame, bg=PANEL)
+metrics_frame.pack(fill="x", padx=25)
+metrics_frame.columnconfigure(0, weight=1, uniform="metrics")
+metrics_frame.columnconfigure(1, weight=1, uniform="metrics")
+dashboard_values = {}
+for index, (key, label) in enumerate((
+    ("total", "Total Games"), ("not_started", "Not Started"),
+    ("in_progress", "In Progress"), ("completed", "Completed"),
+    ("completion_percentage", "Completion Percentage"), ("platforms", "Unique Platforms")
+)):
+    card = tk.Frame(metrics_frame, bg=BG)
+    card.grid(row=index // 2, column=index % 2, sticky="nsew", padx=6, pady=6)
+    tk.Label(card, text=label, bg=BG, fg=TEXT, font=("Arial", 11)).pack(pady=(8, 2))
+    variable = tk.StringVar(value="0.0%" if key == "completion_percentage" else "0")
+    dashboard_values[key] = variable
+    tk.Label(card, textvariable=variable, bg=BG, fg=TEXT,
+             font=("Arial", 22, "bold")).pack(pady=(0, 8))
+
+dashboard_progress = ttk.Progressbar(dashboard_frame, maximum=100, mode="determinate")
+dashboard_progress.pack(fill="x", padx=31, pady=12)
+ttk.Button(dashboard_frame, text="Refresh Dashboard", command=refresh_dashboard).pack(pady=4)
+ttk.Button(dashboard_frame, text="Back to Main", command=show_main).pack(pady=(4, 12))
 
 
 # -----------------------------
@@ -538,6 +652,10 @@ def show_login():
     account_bar.pack_forget()
     main_frame.pack_forget()
     collection_frame.pack_forget()
+    dashboard_frame.pack_forget()
+    for key, variable in dashboard_values.items():
+        variable.set("0.0%" if key == "completion_percentage" else "0")
+    dashboard_progress["value"] = 0
     populate_table([])
     for entry in (title_entry, genre_entry, platform_entry, search_entry,
                   login_username, login_password):
