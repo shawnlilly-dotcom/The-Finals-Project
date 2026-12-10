@@ -13,7 +13,7 @@ TEXT = "#FFFFFF"
 root = tk.Tk()
 root.title("GameVault - Video Game Collection Manager")
 root.geometry("900x750")
-root.minsize(700, 600)
+root.minsize(900, 750)
 root.configure(bg=BG)
 
 tk.Label(

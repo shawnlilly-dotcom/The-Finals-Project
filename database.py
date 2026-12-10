@@ -2,10 +2,17 @@ import sqlite3
 import hashlib
 import hmac
 import secrets
+import sys
+import os
 from pathlib import Path
 from contextlib import contextmanager
 
-DATABASE = Path(__file__).resolve().parent / 'gamevault.db'
+if getattr(sys, 'frozen', False):
+    DATA_DIR = Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'GameVault'
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    DATABASE = DATA_DIR / 'gamevault.db'
+else:
+    DATABASE = Path(__file__).resolve().parent / 'gamevault.db'
 
 @contextmanager
 def connect():
